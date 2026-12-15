@@ -317,6 +317,15 @@ function sample(g,w,h,H,sc,geo){
   else if(t.v>=.2){ans.push(-1);uns.push(1)}                                              // something faint
   else{ans.push(-1);uns.push(0)}});                                                       // blank
  return{ans,uns,vals}}
+/* grade + model strip printed above the bubbles (pre-shaded at print time) */
+const IDG={y:-9,gv:[3,6],gx:[158,150.5],lx:[...Array(20)].map((_,i)=>126-i*5.95),r:2.5};
+function readId(g,w,h,H,sc){
+ const dark=(x,y)=>{const [cx,cy]=ap(H,x,y),ri=IDG.r*.55*sc,ra=IDG.r*1.25*sc,rb=IDG.r*1.5*sc;let si=0,ni=0;const an=[];
+  for(let yy=Math.floor(cy-rb);yy<=cy+rb;yy++)for(let xx=Math.floor(cx-rb);xx<=cx+rb;xx++){if(xx<0||yy<0||xx>=w||yy>=h)return null;const d2=(xx-cx)**2+(yy-cy)**2,v=255-g[yy*w+xx];if(d2<=ri*ri){si+=v;ni++}else if(d2>=ra*ra&&d2<=rb*rb)an.push(v)}
+  an.sort((a,b)=>a-b);return ni?si/ni-(an.length?an[Math.floor(an.length*.3)]:0):null};
+ const one=(xs,y)=>{const v=xs.map(x=>dark(x,y));if(v.some(d=>d==null))return 0;const o=v.map((d,i)=>[d,i]).sort((a,b)=>b[0]-a[0]),rest=o.slice(1).map(a=>a[0]);
+  const mx=Math.max(...rest);return o[0][0]>80&&o[0][0]-mx>55?o[0][1]+1:0};
+ const gi=one(IDG.gx,IDG.y),Lx=one(IDG.lx,IDG.y);return gi&&Lx?{g:IDG.gv[gi-1],l:Lx}:null}
 /* read the sheet code: first from the straightened header above the bubbles, then the whole photo */
 function readCode(src,sw,sh,H,k){if(!window.jsQR)return null;
  const tryQ=(data,w,h)=>{const q=jsQR(data,w,h,{inversionAttempts:'attemptBoth'});return q&&parseCode(q.data)?q.data:null};
@@ -360,21 +369,24 @@ $('#clsave').onclick=()=>{const name=$('#clname').value.trim(),st=[...new Set($(
  DB.classes[id]={name,students:st};DB.last.cl=id;if(persist()){$('#cled').classList.add('hide');fillClasses(id);fillLists();toast('حُفظ الفصل على هذا الجهاز ✓')}};
 $('#cldel').onclick=()=>{const b=$('#cldel');if(b.dataset.c!='1'){b.dataset.c='1';b.textContent='تأكيد الحذف؟';setTimeout(()=>{b.dataset.c='';b.textContent='حذف'},2500);return}
  delete DB.classes[$('#cled').dataset.id];persist();$('#cled').classList.add('hide');fillClasses('');toast('حُذف الفصل (النتائج المحفوظة باقية)')};
-const PPM=6,OX=-3,OY=-3,OW=190,OH=144;
+const PPM=6,OX=-3,OY=-3,OW=190,OH=142;
 function process(src,sw,sh){
  say('جارٍ التصحيح…','wait');$('#res').classList.add('hide');$('#man').classList.add('hide');
  setTimeout(()=>{try{
   const k=Math.min(1,1700/Math.max(sw,sh)),w=Math.round(sw*k),h=Math.round(sh*k);
   const cv=document.createElement('canvas');cv.width=w;cv.height=h;const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(src,0,0,w,h);
   const g=gray(cx.getImageData(0,0,w,h)),D=detect(g,w,h),M=D.M;
-  const code=readCode(src,sw,sh,M&&M.h,k),pc=parseCode(code);let note;
-  if(pc&&MODEL(...pc)){note=pc.join()!=CURM.join()?'تعرّفت على النموذج من الرمز ✓':'النموذج مطابق للرمز ✓';setModel(...pc)}
-  else note='لم يُقرأ رمز الورقة، فاعتمدت النموذج المختار';
-  const o={g,w,h,cv,B:D.B,note,src,sw,sh,k};
+  const id=M?readId(g,w,h,M.h,M.sc):null,im=id&&['F'+id.g,'T'+id.l];let note;
+  if(im&&MODEL(...im)){note='تعرّفت من المربعات: الصف '+AR(id.g)+'، النموذج '+AR(id.l)+' ✓';setModel(...im)}
+  else{const code=readCode(src,sw,sh,M&&M.h,k),pc=parseCode(code);
+   if(pc&&MODEL(...pc)){note=pc.join()!=CURM.join()?'تعرّفت على النموذج من الرمز ✓':'النموذج مطابق للرمز ✓';setModel(...pc)}
+   else if(id)note='الصف '+AR(id.g)+'، النموذج '+AR(id.l)+' غير موجود في المصحّح بعد، فاعتمدت النموذج المختار';
+   else note='لم أتعرّف على النموذج، فاعتمدت النموذج المختار — تأكد منه بالأعلى'}
+  const o={g,w,h,cv,B:D.B,note,src,sw,sh,k,idf:!!id};
   if(!M){manual(o);return}
   finish(o,M.h,M.inl<6?' ('+AR(M.inl)+' من ٦ مربعات)':'')}catch(e){console.error(e);say('تعذّر تحليل الصورة، جرّب صورة أخرى.','err')}},30)}
 /* straighten the sheet: the name strip on top, then the bubble area */
-function rectify(o,H){const M=MODEL(...CURM),ny=M.nameY,kh=Math.min(1,3000/Math.max(o.sw,o.sh)),f=kh/o.k;
+function rectify(o,H){const M=MODEL(...CURM),ny=o.idf?[-33,-15]:M.nameY,kh=Math.min(1,3000/Math.max(o.sw,o.sh)),f=kh/o.k;
  const hc=document.createElement('canvas');hc.width=Math.round(o.sw*kh);hc.height=Math.round(o.sh*kh);const hx=hc.getContext('2d',{willReadFrequently:true});hx.drawImage(o.src,0,0,hc.width,hc.height);
  const G=gray(hx.getImageData(0,0,hc.width,hc.height)),W=hc.width,Ht=hc.height;
  const s1=Math.round((ny[1]-ny[0])*PPM),gap=10,ow=OW*PPM,oh=s1+gap+OH*PPM,out=new Uint8Array(ow*oh).fill(255);
@@ -398,10 +410,29 @@ function show(){const M=MODEL(CUR.m,CUR.t),G=grade(M,CUR.ans),[lv,lc]=level(M,G.
  $('#skl').innerHTML='<table class="skt">'+M.skn.map((n,k)=>{const [a,b]=G.sk[k];if(!b)return'';const qs=M.skq.map((v,q)=>v==k?AR(q+1):null).filter(Boolean).join('، '),p=a/b,c=p>=.75?'#2e7d32':p>=.5?'#ef6c00':'#c62828';
   return '<tr><td>'+n+'<br><small>الأسئلة: '+qs+'</small></td><td style="width:34%"><div class="bar"><i style="width:'+p*100+'%;background:'+c+'"></i></div></td><td style="font-weight:700;color:'+c+';white-space:nowrap">'+AR(a)+' / '+AR(b)+'</td></tr>'}).join('')+'</table>';draw()}
 /* review picture: correct answer always green, a wrong choice red, doubtful rows orange */
-function draw(){const M=MODEL(CUR.m,CUR.t),K=keyOf(M),G=grade(M,CUR.ans),o=$('#pv'),b=CUR.base,rows=Math.ceil(M.skn.length/2),ph=60+rows*44;o.width=b.width;o.height=b.height+ph;const x=o.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,o.width,o.height);x.drawImage(b,0,0);
- {const y0=b.height,[lv,lc]=level(M,G.s);x.fillStyle='#1d3f8f';x.fillRect(0,y0,o.width,52);x.fillStyle='#fff';x.font='bold 30px "Noto Naskh Arabic",Tahoma';x.textAlign='right';x.direction='rtl';
-  x.fillText('الدرجة: '+AR(G.s)+' من '+AR(M.nq)+'   •   '+lv,o.width-20,y0+37);x.font='bold 24px "Noto Naskh Arabic",Tahoma';
-  M.skn.forEach((n,k)=>{const [a,bb]=G.sk[k];const col=k%2,row=Math.floor(k/2),xr=o.width-20-col*o.width/2,yy=y0+52+30+row*44;x.fillStyle='#18234a';x.fillText(n+':',xr,yy);x.fillStyle=bb&&a/bb>=.75?'#2e7d32':bb&&a/bb>=.5?'#ef6c00':'#c62828';x.textAlign='left';x.fillText(AR(a)+' من '+AR(bb),xr-o.width/2+40,yy);x.textAlign='right'})}
+const PH=250,FNT='"Noto Naskh Arabic",Tahoma,sans-serif';
+/* the sheet's grade box, filled in: score, each skill with its mark next to its name, and the level ticked */
+function panel(x,M,G,W,y0){const [lv,lc]=level(M,G.s),rr=(X,Y,w,h,r,st,fi,lw)=>{x.beginPath();if(x.roundRect)x.roundRect(X,Y,w,h,r);else x.rect(X,Y,w,h);if(fi){x.fillStyle=fi;x.fill()}if(st){x.lineWidth=lw||2;x.strokeStyle=st;x.stroke()}};
+ x.fillStyle='#fff';x.fillRect(0,y0,W,PH);x.direction='rtl';x.textBaseline='middle';
+ const sb={x:W-18-220,y:y0+16,w:220,h:150};rr(sb.x,sb.y,sb.w,sb.h,16,'#a8821a','#fff',4);
+ x.textAlign='center';x.fillStyle='#122a63';x.font='bold 30px '+FNT;x.fillText('الدرجة',sb.x+sb.w/2,sb.y+30);
+ rr(sb.x+16,sb.y+58,104,76,12,'#a8821a',lc+'1f',3);x.fillStyle=lc;x.font='bold 56px '+FNT;x.fillText(AR(G.s),sb.x+68,sb.y+98);
+ x.fillStyle='#a8821a';x.font='bold 38px '+FNT;x.fillText('/ '+AR(M.nq),sb.x+170,sb.y+98);
+ const gap=10,gw=sb.x-18-18,cw=(gw-3*gap)/4,ch=70;let k2=0;
+ M.skn.forEach((n,k)=>{const [a,b]=G.sk[k];if(!b)return;const col=k2%4,row=Math.floor(k2/4);k2++;
+  const cx=sb.x-18-(col+1)*cw-col*gap,cy=y0+16+row*(ch+gap),p=a/b,c=p>=.75?'#2e7d32':p>=.5?'#ef6c00':'#c62828';
+  rr(cx,cy,cw,ch,12,'#c9c0e0','#fff',2);
+  
+  const qs=M.skq.map((v,q)=>v==k?AR(q+1):null).filter(Boolean).join('، ');x.fillStyle='#a8821a';x.font='bold 17px '+FNT;x.fillText(qs,cx+cw-10,cy+52);
+  const t=AR(a)+' من '+AR(b);x.font='bold 21px '+FNT;const tw=x.measureText(t).width+16;let fs=21;x.font='bold '+fs+'px '+FNT;while(fs>14&&x.measureText(n).width>cw-tw-28){fs--;x.font='bold '+fs+'px '+FNT}x.textAlign='right';x.fillStyle='#122a63';x.fillText(n,cx+cw-10,cy+23);x.font='bold 21px '+FNT;rr(cx+8,cy+13,tw,32,16,null,c);x.fillStyle='#fff';x.textAlign='center';x.fillText(t,cx+8+tw/2,cy+30)});
+ const L4=[['متقدّم','#2e7d32',M.lv[0]+' – '+M.nq],['متمكّن','#1565c0',M.lv[1]+' – '+(M.lv[0]-1)],['متوسّط','#ef6c00',M.lv[2]+' – '+(M.lv[1]-1)],['يحتاج دعمًا','#c62828','أقل من '+M.lv[2]]];
+ const lw=(W-36-3*gap)/4,ly=y0+16+150+16;
+ L4.forEach(([n,c,r],i)=>{const lx=W-18-(i+1)*lw-i*gap,on=n==lv;rr(lx,ly,lw,50,12,on?c:'#c9c0e0',on?c+'18':'#fff',on?4:2);
+  x.font='bold 20px '+FNT;x.textAlign='right';const nw=x.measureText(n).width+18;rr(lx+lw-10-nw,ly+10,nw,30,8,null,c);x.fillStyle='#fff';x.fillText(n,lx+lw-19,ly+26);
+  x.fillStyle='#122a63';x.fillText(String(r).replace(/\d+/g,m=>AR(m)),lx+lw-22-nw,ly+26);
+  rr(lx+12,ly+11,28,28,6,on?c:'#9583b8',on?c:'#fff',2.5);if(on){x.strokeStyle='#fff';x.lineWidth=4;x.beginPath();x.moveTo(lx+18,ly+25);x.lineTo(lx+24,ly+32);x.lineTo(lx+35,ly+17);x.stroke()}})}
+function draw(){const M=MODEL(CUR.m,CUR.t),K=keyOf(M),G=grade(M,CUR.ans),o=$('#pv'),b=CUR.base;o.width=b.width;o.height=b.height+PH;const x=o.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,o.width,o.height);x.drawImage(b,0,0);
+ panel(x,M,G,o.width,b.height);x.direction='ltr';x.textBaseline='alphabetic';
  const rr=M.geo.r*PPM*1.18,ring=(px,py,col,w)=>{x.lineWidth=w;x.strokeStyle=col;x.beginPath();x.arc(px,py,rr,0,7);x.stroke()};
  x.font='bold 26px "Noto Naskh Arabic",Tahoma';x.textAlign='center';
  M.geo.b.forEach((q,i)=>{const a=CUR.ans[i],ok=a>=0&&K[i].includes(a),p0=ap(CUR.A,q[3][0]-6,q[0][1]),p1=ap(CUR.A,q[0][0]+14,q[0][1]),bx=p0[0],by=p0[1]-rr*1.35,bw=p1[0]-p0[0],bh=rr*2.7;
