@@ -44,6 +44,7 @@ textarea{min-height:90px;resize:vertical;line-height:1.7}
 .qg button small{font-size:12px;color:#7a86a6}.qg button b{font-size:18px}
 .qg .c{border-color:var(--ok);background:#e8f5e9}.qg .c b{color:var(--ok)}
 .qg .w{border-color:var(--bad);background:#ffebee}.qg .w b{color:var(--bad)}
+.qg .b{border-color:#f2c14e;background:#fff8e1}.qg .b b{color:#a07800}
 .qg .u{border-color:var(--warn);background:#fff3e0;box-shadow:0 0 0 2px #ffcc80}.qg .u b{color:var(--warn)}
 #pick{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:70;display:flex;align-items:flex-end}
 #pick .sheet{background:#fff;width:100%;border-radius:20px 20px 0 0;padding:16px 16px calc(env(safe-area-inset-bottom) + 16px)}
@@ -137,7 +138,7 @@ th{background:var(--g);color:#fff;padding:6px 4px;font-size:13.5px}td{border-bot
  <div class="score"><div class="ring" id="ring"></div><div class="who"><span id="rinfo"></span></div></div>
  <label class="f" for="rname">اسم الطالب (اكتبه الآن أو لاحقًا من النتائج)</label><input id="rname" list="names" autocomplete="off" placeholder="انظر إلى خانة الاسم في الصورة">
  <canvas id="pv" class="pv"></canvas>
- <div class="legend"><span><i style="background:var(--ok)"></i>الإجابة الصحيحة</span><span><i style="background:var(--bad)"></i>اختيار الطالب الخاطئ</span><span><i style="background:var(--warn)"></i>راجعها</span></div>
+ <div class="legend"><span><i style="background:var(--ok)"></i>الإجابة الصحيحة</span><span><i style="background:var(--bad)"></i>اختيار الطالب الخاطئ</span><span><i style="background:#f2c14e"></i>لم يُجب</span><span><i style="background:var(--warn)"></i>غير واضح — راجعه</span></div>
  <div class="qg" id="qg"></div>
  <p class="hint">اضغط على أي سؤال لتغيير إجابة الطالب.</p>
  <h3 style="margin-top:10px">درجات المهارات</h3><div id="skl"></div>
@@ -303,15 +304,18 @@ function sample(g,w,h,H,sc,geo){
   cells.push({inn,bg,d:(inn.length?s/inn.length:0)-bg})}));
  const ds=cells.map(c=>c.d).sort((a,b)=>a-b),base=ds[Math.floor(ds.length*.5)];
  const full=Math.max(ds[Math.floor(ds.length*.97)],base+55),span=full-base;
- cells.forEach(c=>{const t=c.bg+base+span*.45;let n=0;c.inn.forEach(v=>{if(v>t)n++});c.cov=c.inn.length?n/c.inn.length:0;c.v=Math.max(0,(c.d-base)/span)});
- const ans=[],uns=[],vals=[];
- for(let q=0;q<geo.b.length;q++){const row=cells.slice(q*4,q*4+4).map((c,k)=>({k,v:c.v,cov:c.cov}));vals.push(row.map(c=>c.v));row.sort((a,b)=>b.v-a.v);const t=row[0],s2=row[1];
-  const strong=t.v>=.5&&t.cov>=.35;
-  if(s2.v>=.5&&s2.cov>=.35&&t.v-s2.v<.2){ans.push(-2);uns.push(1)}                 // two full marks
-  else if(strong&&t.v-s2.v>=.2){ans.push(t.k);uns.push(s2.v>=.3?1:0)}             // clear answer (a lighter erased mark is flagged)
-  else if(t.v>=.33&&t.v-s2.v>=.22){ans.push(t.k);uns.push(1)}                       // light / partial shading, clearly the darkest
-  else if(t.v>=.2){ans.push(-1);uns.push(1)}                                          // something faint: let the teacher decide
-  else{ans.push(-1);uns.push(0)}}                                                     // blank
+ cells.forEach(c=>{const t=c.bg+base+span*.45,t2=c.bg+base+span*.8;let n=0,n2=0;c.inn.forEach(v=>{if(v>t)n++;if(v>t2)n2++});c.cov=c.inn.length?n/c.inn.length:0;c.dk=c.inn.length?n2/c.inn.length:0;c.v=Math.max(0,(c.d-base)/span)});
+ const ans=[],uns=[],vals=[],R=[];
+ for(let q=0;q<geo.b.length;q++){const row=cells.slice(q*4,q*4+4).map((c,k)=>({k,v:c.v,cov:c.cov,dk:c.dk}));vals.push(row.map(c=>c.v));row.sort((a,b)=>b.v-a.v);R.push(row)}
+ const strongV=R.filter(r=>r[0].v>=.5&&r[0].cov>=.35&&r[0].v-r[1].v>=.25).map(r=>r[0].v).sort((a,b)=>a-b),vM=strongV.length?strongV[Math.floor(strongV.length/2)]:1;
+ R.forEach(row=>{const t=row[0],s2=row[1],strong=t.v>=.5&&t.cov>=.35;
+  if(s2.v>=.5&&s2.cov>=.35&&t.v-s2.v<.2){ans.push(-2);uns.push(2)}                       // two full marks
+  else if((strong&&t.v-s2.v>=.2)||(t.v>=.33&&t.v-s2.v>=.22)){
+   if(t.v<vM*.6&&t.dk<.15){ans.push(-1);uns.push(1)}                                  // light all over, no dark strokes: erased / faint
+   else if(t.v<vM*.6){ans.push(t.k);uns.push(0)}                                         // lines / partial shading with real pencil strokes                                                // much lighter than this sheet's marks: erased / faint
+   else{ans.push(t.k);uns.push(0)}}
+  else if(t.v>=.2){ans.push(-1);uns.push(1)}                                              // something faint
+  else{ans.push(-1);uns.push(0)}});                                                       // blank
  return{ans,uns,vals}}
 /* read the sheet code: first from the straightened header above the bubbles, then the whole photo */
 function readCode(src,sw,sh,H,k){if(!window.jsQR)return null;
@@ -389,8 +393,8 @@ function finish(o,H,extra){const M=MODEL(...CURM),R=rectify(o,H),A=[PPM,0,-OX*PP
 function show(){const M=MODEL(CUR.m,CUR.t),G=grade(M,CUR.ans),[lv,lc]=level(M,G.s);
  $('#res').classList.remove('hide');$('#ring').style.background=lc;$('#ring').innerHTML='<b>'+AR(G.s)+'</b><span>من '+AR(M.nq)+'</span>';
  $('#rinfo').innerHTML='<b style="font-size:17px">'+esc(M.tit)+'</b><br>المستوى: <b style="color:'+lc+'">'+lv+'</b>';
- $('#qg').innerHTML=CUR.ans.map((a,i)=>{const ok=a>=0&&G.K[i].includes(a),cl=CUR.uns[i]?'u':ok?'c':'w';
-  return '<button data-i="'+i+'" class="'+cl+'"><small>'+AR(i+1)+'</small><b>'+(a==-2?'٢+':a<0?'—':L[a])+'</b>'+(!ok?'<small>✓'+G.K[i].map(x=>L[x]).join('/')+'</small>':'')+'</button>'}).join('');
+ $('#qg').innerHTML=CUR.ans.map((a,i)=>{const ok=a>=0&&G.K[i].includes(a),cl=CUR.uns[i]?'u':ok?'c':a==-1?'b':'w';
+  return '<button data-i="'+i+'" class="'+cl+'"><small>'+AR(i+1)+'</small><b>'+(CUR.uns[i]?'؟':a==-2?'٢+':a<0?'—':L[a])+'</b>'+(!ok?'<small>✓'+G.K[i].map(x=>L[x]).join('/')+'</small>':'')+'</button>'}).join('');
  $('#skl').innerHTML='<table class="skt">'+M.skn.map((n,k)=>{const [a,b]=G.sk[k];if(!b)return'';const qs=M.skq.map((v,q)=>v==k?AR(q+1):null).filter(Boolean).join('، '),p=a/b,c=p>=.75?'#2e7d32':p>=.5?'#ef6c00':'#c62828';
   return '<tr><td>'+n+'<br><small>الأسئلة: '+qs+'</small></td><td style="width:34%"><div class="bar"><i style="width:'+p*100+'%;background:'+c+'"></i></div></td><td style="font-weight:700;color:'+c+';white-space:nowrap">'+AR(a)+' / '+AR(b)+'</td></tr>'}).join('')+'</table>';draw()}
 /* review picture: correct answer always green, a wrong choice red, doubtful rows orange */
@@ -399,11 +403,14 @@ function draw(){const M=MODEL(CUR.m,CUR.t),K=keyOf(M),G=grade(M,CUR.ans),o=$('#p
   x.fillText('الدرجة: '+AR(G.s)+' من '+AR(M.nq)+'   •   '+lv,o.width-20,y0+37);x.font='bold 24px "Noto Naskh Arabic",Tahoma';
   M.skn.forEach((n,k)=>{const [a,bb]=G.sk[k];const col=k%2,row=Math.floor(k/2),xr=o.width-20-col*o.width/2,yy=y0+52+30+row*44;x.fillStyle='#18234a';x.fillText(n+':',xr,yy);x.fillStyle=bb&&a/bb>=.75?'#2e7d32':bb&&a/bb>=.5?'#ef6c00':'#c62828';x.textAlign='left';x.fillText(AR(a)+' من '+AR(bb),xr-o.width/2+40,yy);x.textAlign='right'})}
  const rr=M.geo.r*PPM*1.18,ring=(px,py,col,w)=>{x.lineWidth=w;x.strokeStyle=col;x.beginPath();x.arc(px,py,rr,0,7);x.stroke()};
- M.geo.b.forEach((q,i)=>{const a=CUR.ans[i];
-  if(CUR.uns[i]){const p0=ap(CUR.A,q[3][0]-6,q[0][1]),p1=ap(CUR.A,q[0][0]+14,q[0][1]);x.fillStyle='rgba(255,152,0,.16)';x.fillRect(p1[0]-(p1[0]-p0[0]),p0[1]-rr*1.35,p1[0]-p0[0],rr*2.7);x.setLineDash([10,6]);x.lineWidth=3;x.strokeStyle='#ef6c00';x.strokeRect(p0[0],p0[1]-rr*1.35,p1[0]-p0[0],rr*2.7);x.setLineDash([])}
-  q.forEach(([bx,by],k)=>{const [px,py]=ap(CUR.A,bx,by);
+ x.font='bold 26px "Noto Naskh Arabic",Tahoma';x.textAlign='center';
+ M.geo.b.forEach((q,i)=>{const a=CUR.ans[i],ok=a>=0&&K[i].includes(a),p0=ap(CUR.A,q[3][0]-6,q[0][1]),p1=ap(CUR.A,q[0][0]+14,q[0][1]),bx=p0[0],by=p0[1]-rr*1.35,bw=p1[0]-p0[0],bh=rr*2.7;
+  if(CUR.uns[i]){x.fillStyle='rgba(255,152,0,.22)';x.fillRect(bx,by,bw,bh);x.setLineDash([10,6]);x.lineWidth=3;x.strokeStyle='#ef6c00';x.strokeRect(bx,by,bw,bh);x.setLineDash([])}
+  else if(a==-1){x.fillStyle='rgba(242,193,78,.35)';x.fillRect(bx,by,bw,bh)}
+  q.forEach(([qx,qy],k)=>{const [px,py]=ap(CUR.A,qx,qy);
    if(K[i].includes(k))ring(px,py,'#1faa3a',6);
-   else if(a==k){ring(px,py,'#d32f2f',6);x.beginPath();x.moveTo(px-rr*.7,py-rr*.7);x.lineTo(px+rr*.7,py+rr*.7);x.stroke()}})})}
+   if(a==k&&!K[i].includes(k)){x.fillStyle='rgba(211,47,47,.35)';x.beginPath();x.arc(px,py,rr,0,7);x.fill();ring(px,py,'#d32f2f',6);x.beginPath();x.moveTo(px-rr*.7,py-rr*.7);x.lineTo(px+rr*.7,py+rr*.7);x.stroke()}})});
+ x.textAlign='right'}
 let PQ=-1;
 $('#qg').onclick=e=>{const b=e.target.closest('button');if(!b)return;PQ=+b.dataset.i;const M=MODEL(CUR.m,CUR.t),K=keyOf(M)[PQ];
  $('#ptitle').textContent='السؤال '+AR(PQ+1)+': ما الذي ظلّله الطالب؟';$('#popts').innerHTML=L.map((l,k)=>'<button data-k="'+k+'" class="'+(K.includes(k)?'k':'')+'">'+l+'</button>').join('')+'<button data-k="-1">—</button>';$('#pick').classList.remove('hide')};
